@@ -745,8 +745,8 @@ def run_company_proposal_checks(*, cdpc, spoc, student) -> None:
 
 def run_student_spoc_checks(*, cdpc, spoc) -> None:
     """One account, two roles: a registered student becomes a SPOC, switches to their candidate feed and back,
-    and can never apply to drives of a company they coordinate."""
-    section("23. Student SPOC (same email, switch, conflict of interest)")
+    and can apply to drives like any student."""
+    section("23. Student SPOC (same email, switch, apply)")
     st = state(cdpc)
     cand = None
     for s in st["students"]:
@@ -784,7 +784,7 @@ def run_student_spoc_checks(*, cdpc, spoc) -> None:
     check("In the candidate feed the SPOC tools are blocked (403)",
           call("GET", f"/api/email/recipients?companyId={company['id']}", token=feed_tok).status == 403)
     r = call("POST", "/api/applications/apply", {"driveId": own["id"]}, token=feed_tok)
-    check("Cannot apply to a drive of a company they coordinate", r.status == 403 and "SPOC" in r.detail, r.detail)
+    check("Can apply to a drive of a company they coordinate", r.status == 200, r.detail)
     r = call("POST", "/api/applications/apply", {"driveId": other["id"]}, token=feed_tok)
     check("Can still apply to other companies' drives as a student", r.status == 200, r.detail)
     r = call("POST", "/api/auth/switch-back", token=feed_tok)

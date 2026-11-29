@@ -164,7 +164,7 @@ export default function StudentDetailModal({ studentId, onClose }) {
         confirmLabel={s.isSpoc ? 'Remove SPOC role' : 'Make SPOC'}
         message={s.isSpoc
           ? 'They go back to being a student only. Reassign their companies first. Their student profile and applications are not changed.'
-          : <>Same login ({s.email}). They will land in the <strong>SPOC workspace</strong> and can use <strong>Switch to My Candidate Feed</strong> to apply for jobs as a student. They can never apply to drives of companies they manage. Then assign them companies in Recruitments / Companies &amp; SPOCs.</>}
+          : <>Same login ({s.email}). They will land in the <strong>SPOC workspace</strong> and can use <strong>Switch to My Candidate Feed</strong> to apply for jobs as a student. They can apply to any drive they are eligible for. Then assign them companies in Recruitments / Companies &amp; SPOCs.</>}
         onConfirm={async () => {
           await toast.result(repo.setStudentSpoc(s.id, !s.isSpoc), s.isSpoc ? 'SPOC role removed' : 'Student SPOC added',
             s.isSpoc ? `${s.name} is a student only again.` : `${s.name} can now be assigned companies. Ask them to sign in again.`);

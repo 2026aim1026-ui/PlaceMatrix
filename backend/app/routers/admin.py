@@ -206,7 +206,7 @@ class StudentSpocIn(BaseModel):
 @router.post("/students/{roll}/spoc")
 def set_student_spoc(roll: str, body: StudentSpocIn, actor: Actor = Depends(get_actor), db: Session = Depends(get_db)):
     """Give a registered student the SPOC role on their own account (one email, switch between the SPOC workspace
-    and their own candidate feed), or take it away again. They can never apply to drives of companies they manage."""
+    and their own candidate feed), or take it away again. They can apply to any drive they are eligible for."""
     actor.require("CDPC")
     s = db.get(Student, roll.upper())
     if s is None or s.user is None:
