@@ -7,6 +7,8 @@ import StatusBadge from '../../components/common/StatusBadge';
 import EmptyState from '../../components/common/EmptyState';
 import Countdown from '../../components/common/Countdown';
 import DriveFormModal from '../../components/admin/DriveFormModal';
+import Modal from '../../components/common/Modal';
+import FormField from '../../components/forms/FormField';
 import ComposeEmailModal from '../../components/email/ComposeEmailModal';
 import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
@@ -17,13 +19,14 @@ import { formatCtc } from '../../utils/format';
 import { formatDate } from '../../utils/dateUtils';
 
 export default function SpocCompanies() {
-  const { db, adminById, studentById } = useData();
+  const { db, adminById, studentById, repo } = useData();
   const me = useCurrentUser();
   const { switchToStudent } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const [modal, setModal] = useState(null); // { company, drive }
   const [compose, setCompose] = useState(null); // { companyId, driveId, kind, preselect }
+  const [proposeOpen, setProposeOpen] = useState(false);
 
   const isSpoc = me.role === ROLES.SPOC;
   const companies = useMemo(() => db.companies
@@ -31,6 +34,8 @@ export default function SpocCompanies() {
     .filter((c) => (isSpoc ? c.spocId === me.admin?.id : true))
     .sort((a, b) => a.name.localeCompare(b.name)), [db.companies, isSpoc, me.admin]);
 
+  // Companies this SPOC brought that CDPC has not approved yet.
+  const pending = isSpoc ? db.companies.filter((c) => c.status === 'PENDING_APPROVAL' && c.spocId === me.admin?.id) : [];
   const companyIds = new Set(companies.map((c) => c.id));
   const drives = db.drives.filter((d) => companyIds.has(d.companyId));
   const driveIds = new Set(drives.map((d) => d.id));
@@ -52,10 +57,30 @@ export default function SpocCompanies() {
 
   return (
     <>
+      <ProposeCompanyModal open={proposeOpen} onClose={() => setProposeOpen(false)} repo={repo} toast={toast} />
       <PageHeader
         title="Assigned Companies"
         description="CDPC assigns you a company after its emailed form is approved. You create the JAF and its deadline, then coordinate applicants."
+        actions={isSpoc && (
+          <button type="button" className="btn btn-primary" onClick={() => setProposeOpen(true)}><Plus className="h-4 w-4" /> Propose new company</button>
+        )}
       />
+
+      {pending.length > 0 && (
+        <section className="mb-4 rounded-xl border border-warning/30 bg-warning-50 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-amber-800"><Clock className="h-4 w-4" /> Awaiting CDPC approval ({pending.length})</p>
+          <ul className="mt-2 space-y-1 text-sm text-ink">
+            {pending.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{c.name}</span>
+                {c.industry && <span className="text-xs text-ink-muted">· {c.industry}</span>}
+                <StatusBadge status="PENDING_APPROVAL" />
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-ink-muted">You can create JAFs for these companies once CDPC approves them.</p>
+        </section>
+      )}
 
       {linked && (
         <div className="mb-4 flex flex-col gap-2 rounded-xl border border-brand/20 bg-brand-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -163,5 +188,41 @@ export default function SpocCompanies() {
         preselect={compose?.preselect || []}
       />
     </>
+  );
+}
+
+
+/** SPOC proposes a company they brought to campus; CDPC approves it from Companies & SPOCs. */
+function ProposeCompanyModal({ open, onClose, repo, toast }) {
+  const empty = { name: '', industry: '', website: '', contactName: '', recruiterEmail: '', phone: '', description: '' };
+  const [v, setV] = useState(empty);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
+  const submit = async () => {
+    if (v.name.trim().length < 2) { setError('Company name is required.'); return; }
+    setBusy(true);
+    const res = await repo.proposeCompany(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.trim()])));
+    setBusy(false);
+    if (!res.ok) { setError(res.error); return; }
+    toast.success('Sent for CDPC approval', `${v.name.trim()} will appear in your companies once approved.`);
+    setV(empty); setError(''); onClose();
+  };
+  return (
+    <Modal open={open} onClose={onClose} size="md" title="Propose a new company"
+      description="For a company you brought to campus. CDPC reviews and approves it; then you can create its JAF."
+      footer={<><button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={submit}>{busy ? 'Sending…' : 'Send for approval'}</button></>}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <FormField label="Company name" required className="sm:col-span-2"><input className="input" value={v.name} maxLength={120} onChange={set('name')} /></FormField>
+        <FormField label="Industry"><input className="input" value={v.industry} maxLength={120} onChange={set('industry')} /></FormField>
+        <FormField label="Website"><input className="input" value={v.website} maxLength={255} onChange={set('website')} placeholder="https://" /></FormField>
+        <FormField label="Recruiter name"><input className="input" value={v.contactName} maxLength={120} onChange={set('contactName')} /></FormField>
+        <FormField label="Recruiter email"><input className="input" type="email" value={v.recruiterEmail} maxLength={254} onChange={set('recruiterEmail')} /></FormField>
+        <FormField label="Recruiter phone"><input className="input" value={v.phone} maxLength={32} onChange={set('phone')} /></FormField>
+        <FormField label="About the opportunity" className="sm:col-span-2"><textarea className="input min-h-[80px]" value={v.description} maxLength={600} onChange={set('description')} /></FormField>
+      </div>
+      {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+    </Modal>
   );
 }

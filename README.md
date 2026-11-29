@@ -119,7 +119,7 @@ sending, and direct SQL edits reaching the API** — and then tries to tamper wi
 Expected ending:
 
 ```
-213/213 checks passed in 19.4s · demo data restored
+223/223 checks passed in 21.2s · demo data restored
 ```
 
 The email checks only *send* when the backend has SMTP configured. To test email without a real mailbox, run the
@@ -328,7 +328,7 @@ Interactive docs with request/response schemas: **http://localhost:8000/docs**.
 | Document vault | `POST /api/documents` (multipart), `DELETE /api/documents/{id}`, `POST /api/documents/{id}/default`, `GET /api/documents/{id}/file`, `POST /api/documents/{id}/review` |
 | Verification | `PUT /api/verification/{roll}/proof`, `POST /api/verification/{roll}/approve`, `/revision`, `/reject` |
 | Tickets | `POST /api/tickets`, `POST /api/tickets/{id}/resolve` |
-| Companies & drives | `POST /api/companies`, `/companies/{id}/approve`, `/assign-spoc`, `/active`; `POST /api/drives`, `/drives/{id}/status`, `/drives/{id}/extend`; `GET /api/drives/eligible` |
+| Companies & drives | `POST /api/companies`, `/companies/propose` (SPOC, needs CDPC approval), `/companies/{id}/approve`, `/assign-spoc`, `/active`; `POST /api/drives`, `/drives/{id}/status`, `/drives/{id}/extend`; `GET /api/drives/eligible` |
 | Applications | `POST /api/applications/apply` (with `resumeId`), `/applications/{id}/withdraw`, `/applications/stages`; `GET /api/applications/{id}/resume` (submitted copy); `GET /api/drives/{id}/resumes.zip` |
 | Resumes | `PATCH /api/documents/{id}` (rename), `POST /api/documents/{id}/version` (upload new version) |
 | Recruitments | `PUT /api/recruitments/{companyId}/assignment` (change SPOC / verifier), `GET /api/recruitments/{companyId}/history` |

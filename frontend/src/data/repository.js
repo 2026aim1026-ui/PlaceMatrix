@@ -235,6 +235,9 @@ export const saveCompany = (_actor, data) => run(() => api.post('/api/companies'
 
 export const approveCompany = (_actor, companyId) => run(() => api.post(`/api/companies/${companyId}/approve`));
 
+/** SPOC: propose a new company; it waits for CDPC approval before drives can be published. */
+export const proposeCompany = (data) => run(() => api.post('/api/companies/propose', data));
+
 export const assignSpoc = (_actor, companyId, spocId) => run(() => api.post(`/api/companies/${companyId}/assign-spoc`, { spocId }));
 
 /** CDPC: change the SPOC and/or verifier of a (running) recruitment. Only keys present are changed; null unassigns. */

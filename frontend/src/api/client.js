@@ -96,6 +96,8 @@ export const api = {
 };
 
 /** Upload with real progress events (fetch has no upload progress). */
+export const UPLOAD_FAILED_MESSAGE = 'The file could not be uploaded. Please upload a document saved on your phone or computer — if it is in Google Drive or WhatsApp, download it first (or take a photo/scan), check your internet, and try again.';
+
 export function uploadWithProgress(path, form, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -114,7 +116,9 @@ export function uploadWithProgress(path, form, onProgress) {
         reject(new ApiError(messageFrom(data, xhr.status), xhr.status));
       }
     };
-    xhr.onerror = () => reject(new ApiError(messageFrom(null, 0), 0));
+    // Usually the phone could not read the picked file (e.g. a Google Drive / WhatsApp file that is not
+    // downloaded) or the connection dropped. The server is not the problem, so say what to do instead.
+    xhr.onerror = () => reject(new ApiError(UPLOAD_FAILED_MESSAGE, 0));
     xhr.send(form);
   });
 }

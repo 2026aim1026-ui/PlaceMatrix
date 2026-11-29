@@ -716,6 +716,31 @@ def run_record_management_checks(*, cdpc, spoc, student) -> None:
     check("Deactivate / reactivate are in the audit trail", {"STUDENT_DEACTIVATED", "STUDENT_REACTIVATED"} <= audit_actions(cdpc))
 
     run_student_spoc_checks(cdpc=cdpc, spoc=spoc)
+    run_company_proposal_checks(cdpc=cdpc, spoc=spoc, student=student)
+
+
+def run_company_proposal_checks(*, cdpc, spoc, student) -> None:
+    """A SPOC brings a new company: it waits for CDPC approval before any drive is published."""
+    section("23b. SPOC proposes a new company (CDPC approval)")
+    body = {"name": "Proposal Test Labs", "industry": "Software", "recruiterEmail": "hr@proposaltest.example"}
+    check("Students cannot propose companies (403)", call("POST", "/api/companies/propose", body, token=student).status == 403)
+    r = call("POST", "/api/companies/propose", body, token=spoc)
+    comp = r.json if r.status == 200 else {}
+    check("SPOC proposes a company → awaiting approval, assigned to them",
+          r.status == 200 and comp.get("status") == "PENDING_APPROVAL" and comp.get("spocId") == f"spoc@{DOMAIN}", r.detail)
+    check("Duplicate company name rejected", call("POST", "/api/companies/propose", body, token=spoc).status == 409)
+    check("Pending company is not visible to students", all(c["id"] != comp.get("id") for c in state(student)["companies"]))
+    drive = {"companyId": comp.get("id"), "role": "Proposal Intern", "ctc": 10, "deadline": iso_in(days=3), "status": "OPEN"}
+    r = call("POST", "/api/drives", drive, token=spoc)
+    check("SPOC cannot publish a drive before CDPC approval", r.status == 400 and "approved" in r.detail.lower(), r.detail)
+    check("SPOC cannot approve their own proposal (403)", call("POST", f"/api/companies/{comp.get('id')}/approve", token=spoc).status == 403)
+    check("CDPC sees the proposal awaiting approval",
+          any(c["id"] == comp.get("id") and c["status"] == "PENDING_APPROVAL" for c in state(cdpc)["companies"]))
+    r = call("POST", f"/api/companies/{comp.get('id')}/approve", token=cdpc)
+    check("CDPC approves the proposed company", r.status == 200 and r.json["status"] == "APPROVED", r.detail)
+    r = call("POST", "/api/drives", drive, token=spoc)
+    check("After approval the SPOC publishes its drive", r.status == 200, r.detail)
+    check("Proposal and approval are in the audit trail", {"COMPANY_PROPOSED", "COMPANY_APPROVED"} <= audit_actions(cdpc))
 
 
 def run_student_spoc_checks(*, cdpc, spoc) -> None:

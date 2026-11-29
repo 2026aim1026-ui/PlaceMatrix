@@ -77,6 +77,36 @@ def save_company(body: CompanyIn, actor: Actor = Depends(get_actor), db: Session
     return S.company_out(c)
 
 
+class CompanyProposalIn(BaseModel):
+    name: str = Field(max_length=120)
+    industry: str = Field(default="", max_length=120)
+    website: str = Field(default="", max_length=255)
+    description: str = Field(default="", max_length=600)
+    contactName: str = Field(default="", max_length=120)
+    recruiterEmail: str = Field(default="", max_length=254)
+    phone: str = Field(default="", max_length=32)
+
+
+@router.post("/companies/propose")
+def propose_company(body: CompanyProposalIn, actor: Actor = Depends(get_actor), db: Session = Depends(get_db)):
+    """A SPOC brings a new company: it is created as PENDING_APPROVAL with that SPOC assigned. CDPC approves it
+    (Companies → Approve) before any drive can be published; students never see it until then."""
+    actor.require("SPOC")
+    name = body.name.strip()
+    if len(name) < 2:
+        raise bad("Company name is required.")
+    if db.scalar(select(Company).where(func.lower(Company.name) == name.lower())):
+        raise conflict("A company with this name already exists.")
+    c = Company(company_id=short_id("c"), status="PENDING_APPROVAL", active=True, name=name,
+                industry=body.industry.strip(), website=body.website.strip(), description=body.description.strip(),
+                contact_name=body.contactName.strip(), recruiter_email=body.recruiterEmail.strip(), phone=body.phone.strip(),
+                assigned_spoc=actor.email)
+    db.add(c)
+    log(db, actor, "Company", "COMPANY_PROPOSED", f"{name} proposed by SPOC {actor.name}; awaiting CDPC approval.")
+    db.commit()
+    return S.company_out(c)
+
+
 @router.post("/companies/{company_id}/approve")
 def approve_company(company_id: str, actor: Actor = Depends(get_actor), db: Session = Depends(get_db)):
     actor.require("CDPC")
