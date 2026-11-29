@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mail, Send, Plus, UserCheck, Hourglass, Wallet, XCircle, Link2, RefreshCw } from 'lucide-react';
+import { Mail, Send, Plus, UserCheck, Hourglass, Wallet, XCircle, Link2, RefreshCw, Trash2 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import StatCard from '../../components/common/StatCard';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -53,6 +53,7 @@ export default function Invitations() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [confirmBulk, setConfirmBulk] = useState(false);
+  const [toDelete, setToDelete] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
   const [text, setText] = useState('');
   const [parsed, setParsed] = useState(null);
@@ -122,6 +123,7 @@ export default function Invitations() {
           {r.status === 'INVITED' && r.inviteLink && <button type="button" className="btn btn-secondary btn-xs" onClick={() => copyLink(r.inviteLink)} title="Copy the one-time activation link"><Link2 className="h-3 w-3" /> Copy link</button>}
           {r.status === 'INVITED' && !r.inviteLink && <button type="button" className="btn btn-ghost btn-xs" onClick={() => reissue(r.id)} title="The student already activated or the link expired"><RefreshCw className="h-3 w-3" /> New link</button>}
           {r.status === 'INVITED' && config.demoMode && <button type="button" className="btn btn-soft btn-xs" onClick={() => simulate(r.email, '/student/invitation')}>Simulate</button>}
+          {r.status !== 'REGISTERED' && <button type="button" className="btn btn-ghost btn-xs text-danger" onClick={() => setToDelete(r)} title="Delete this onboarding entry (added or invited by mistake)" aria-label={`Delete ${r.entryNo}`}><Trash2 className="h-3 w-3" /></button>}
           {r.status === 'REGISTERED' && s && (
             <>
               <button type="button" className="btn btn-secondary btn-xs" onClick={() => navigate(`/admin/students?open=${s.id}`)}>View record</button>
@@ -175,6 +177,19 @@ export default function Invitations() {
         <DataTable columns={columns} rows={rows} initialSort={{ key: 'status', dir: 'desc' }} empty={{ title: 'No invitation records', description: 'Try a different search or status.' }} />
         <p className="border-t border-line px-4 py-2 text-[11px] text-ink-muted">{registered} students have already registered and appear under Student Records.</p>
       </section>
+
+      <ConfirmationDialog
+        open={Boolean(toDelete)}
+        onClose={() => setToDelete(null)}
+        tone="danger"
+        title={toDelete ? `Delete ${toDelete.entryNo}?` : ''}
+        confirmLabel="Delete entry"
+        message={toDelete ? <>Remove <strong>{toDelete.name}</strong> ({toDelete.entryNo}) from the onboarding list. {toDelete.status === 'INVITED' ? 'Their activation link stops working immediately. ' : ''}This is for entries added or invited by mistake; you can add them again later.</> : ''}
+        onConfirm={async () => {
+          await toast.result(repo.deleteInvitation(toDelete.id), 'Entry deleted', `${toDelete.entryNo} was removed from the onboarding list.`);
+          setToDelete(null);
+        }}
+      />
 
       <ConfirmationDialog
         open={confirmBulk}

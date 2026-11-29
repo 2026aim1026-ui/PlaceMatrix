@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FileText, Eye, ShieldCheck, Unlock, Mail } from 'lucide-react';
+import { FileText, Eye, ShieldCheck, Unlock, Mail, Pencil, UserX, UserCheck } from 'lucide-react';
 import Modal from '../common/Modal';
 import StatusBadge from '../common/StatusBadge';
 import ConfirmationDialog from '../common/ConfirmationDialog';
@@ -22,17 +22,30 @@ export default function StudentDetailModal({ studentId, onClose }) {
   const [preview, setPreview] = useState(null);
   const [revision, setRevision] = useState(false);
   const [emailing, setEmailing] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const [toggling, setToggling] = useState(false);
   const s = studentById.get(studentId);
   if (!s) return null;
 
   const docs = db.documents.filter((d) => d.studentId === s.id);
   const apps = db.applications.filter((a) => a.studentId === s.id);
   const canVerify = can(me.role, 'profile.verify');
+  const isCdpc = me.role === 'CDPC';
+  const active = s.active !== false;
+
+  const saveName = async () => {
+    setSavingName(true);
+    const ok = await toast.result(repo.setStudentName(s.id, nameDraft), 'Name updated', `The name is now "${nameDraft.trim()}" everywhere.`);
+    setSavingName(false);
+    if (ok) setEditingName(false);
+  };
 
   return (
     <>
       <Modal
-        open={!preview && !emailing}
+        open={!preview && !emailing && !editingName && !toggling}
         onClose={onClose}
         size="xl"
         title={`${s.name} · ${s.roll}`}
@@ -45,14 +58,26 @@ export default function StudentDetailModal({ studentId, onClose }) {
             {canVerify && s.verification === 'PENDING' && (
               <Link to={`/admin/document-review/${s.id}`} className="btn btn-primary" onClick={onClose}><ShieldCheck className="h-4 w-4" /> Open verification workspace</Link>
             )}
-            {me.role === 'CDPC' && <button type="button" className="btn btn-secondary" onClick={() => setEmailing(true)}><Mail className="h-4 w-4" /> Email student</button>}
+            {isCdpc && (
+              <button type="button" className={`btn ${active ? 'btn-danger-soft' : 'btn-secondary'}`} onClick={() => setToggling(true)}>
+                {active ? <><UserX className="h-4 w-4" /> Deactivate</> : <><UserCheck className="h-4 w-4" /> Reactivate</>}
+              </button>
+            )}
+            {isCdpc && <button type="button" className="btn btn-secondary" onClick={() => { setNameDraft(s.name); setEditingName(true); }}><Pencil className="h-4 w-4" /> Edit name</button>}
+            {isCdpc && active && <button type="button" className="btn btn-secondary" onClick={() => setEmailing(true)}><Mail className="h-4 w-4" /> Email student</button>}
             <button type="button" className="btn btn-secondary" onClick={onClose}>Close</button>
           </>
         )}
       >
         <div className="grid gap-5 lg:grid-cols-2">
           <section>
+            {!active && (
+              <p className="mb-2 rounded-md bg-danger-50 p-2 text-xs text-danger">
+                This account is <strong>deactivated</strong>: the student cannot sign in and is not emailed. Their records are kept.
+              </p>
+            )}
             <div className="mb-2 flex flex-wrap gap-1.5">
+              {!active && <StatusBadge status="DEACTIVATED" label="Deactivated" />}
               <StatusBadge status={s.verification} icon />
               {s.locked && <StatusBadge status="LOCKED" icon />}
               <StatusBadge status={s.placement} label={s.placedCompany ? `Placed · ${s.placedCompany}` : undefined} />
@@ -102,6 +127,46 @@ export default function StudentDetailModal({ studentId, onClose }) {
       <Modal open={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.fileName} size="lg">
         {preview && <div className="-mx-5 -my-4"><DocumentPreview doc={preview} student={s} height="h-[65vh]" /></div>}
       </Modal>
+
+      <Modal
+        open={editingName}
+        onClose={() => setEditingName(false)}
+        title={`Edit name · ${s.roll}`}
+        description="Updates the name on the profile, login account and onboarding list. The change is recorded in the audit trail."
+        size="sm"
+        footer={(
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setEditingName(false)}>Cancel</button>
+            <button type="button" className="btn btn-primary" disabled={savingName || nameDraft.trim().length < 2 || nameDraft.trim() === s.name} onClick={saveName}>
+              {savingName ? 'Saving…' : 'Save name'}
+            </button>
+          </>
+        )}
+      >
+        <label className="block text-[13px] font-medium" htmlFor="student-name-edit">Full name</label>
+        <input id="student-name-edit" className="input mt-1" value={nameDraft} maxLength={80} autoFocus
+          onChange={(e) => setNameDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && nameDraft.trim().length >= 2) saveName(); }} />
+        <p className="mt-1 text-[11px] text-ink-muted">Letters, spaces, dot, apostrophe and hyphen. Currently: {s.name}</p>
+      </Modal>
+
+      <ConfirmationDialog
+        open={toggling}
+        onClose={() => setToggling(false)}
+        tone={active ? 'danger' : 'primary'}
+        title={active ? `Deactivate ${s.name}?` : `Reactivate ${s.name}?`}
+        confirmLabel={active ? 'Deactivate' : 'Reactivate'}
+        requireReason={active}
+        reasonLabel="Reason (kept in the audit trail)"
+        reasonPlaceholder="e.g. Onboarded by mistake / left the institute"
+        message={active
+          ? 'The student will no longer be able to sign in and will not receive emails. Nothing is deleted: applications, documents and history are kept, and you can reactivate the account later.'
+          : 'The student will be able to sign in again with their existing password.'}
+        onConfirm={async (reason) => {
+          await toast.result(repo.setStudentActive(s.id, !active, reason), active ? 'Student deactivated' : 'Student reactivated',
+            active ? 'They can no longer sign in.' : 'They can sign in again.');
+          setToggling(false);
+        }}
+      />
 
       <ComposeEmailModal open={emailing} onClose={() => setEmailing(false)} initialKind="CUSTOM" preselect={[s.id]} title={`Email ${s.name}`} />
 

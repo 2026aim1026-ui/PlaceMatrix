@@ -134,6 +134,26 @@ def regenerate_link(invitation_id: str, actor: Actor = Depends(get_actor), db: S
     return {"link": S.invite_link(inv)}
 
 
+@router.delete("/{invitation_id}")
+def delete_invitation(invitation_id: str, actor: Actor = Depends(get_actor), db: Session = Depends(get_db)):
+    """Remove an onboarding entry added or invited by mistake. Only possible before the student registers:
+    the activation link stops working and the unused login is removed. Registered students are deactivated instead."""
+    actor.require("CDPC")
+    inv = db.get(Invitation, invitation_id)
+    if inv is None:
+        raise not_found("Invitation")
+    if inv.status == "REGISTERED" or inv.roll or db.scalar(select(Student.roll).where(Student.user_email == inv.email)):
+        raise bad("This student has already registered. Deactivate them from Student Records instead.")
+    user = db.get(User, inv.email)
+    if user is not None and user.role == "STUDENT":
+        db.delete(user)  # created when the invitation was sent; no profile, documents or applications exist yet
+    entry, name, status = inv.entry_no, inv.name, inv.status
+    db.delete(inv)
+    log(db, actor, "Invitation", "INVITATION_DELETED", f"Onboarding entry {entry} ({name}, {status.lower().replace('_', ' ')}) deleted by CDPC.")
+    db.commit()
+    return {"deleted": invitation_id}
+
+
 def _own_invitation(actor: Actor, invitation_id: str) -> Invitation:
     actor.require("STUDENT")
     inv = actor.invitation

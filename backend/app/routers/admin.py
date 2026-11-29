@@ -22,6 +22,7 @@ from ..models import Application, AuditLog, Company, Document, Drive, Invitation
 from ..rules import BRANCH_CODES, utcnow
 from ..security import hash_password
 from ..services import Actor, bad, conflict, get_actor, log, not_found
+from .profile import clean_person_name, sync_student_name
 
 router = APIRouter(prefix="/api", tags=["administration"])
 
@@ -135,6 +136,57 @@ def reset_password(email: str, actor: Actor = Depends(get_actor), db: Session = 
     log(db, actor, "User", "PASSWORD_RESET", f"Password reset for {u.email}.")
     db.commit()
     return {"temporaryPassword": password}
+
+
+# ---------------------------------------------------------------------------------------------
+# Student record management (CDPC only)
+# ---------------------------------------------------------------------------------------------
+
+
+class StudentNameIn(BaseModel):
+    name: str = Field(max_length=120)
+
+
+@router.put("/students/{roll}/name")
+def set_student_name(roll: str, body: StudentNameIn, actor: Actor = Depends(get_actor), db: Session = Depends(get_db)):
+    """CDPC corrects a student's name at any time (e.g. a typo in the Academic Section list). Audited."""
+    actor.require("CDPC")
+    s = db.get(Student, roll.upper())
+    if s is None:
+        raise not_found("Student")
+    name = clean_person_name(body.name)
+    if name == s.name:
+        return S.student_out(s)
+    old = s.name
+    sync_student_name(db, s, name)
+    log(db, actor, "Student", "STUDENT_NAME_CHANGED", f"{s.roll}: name changed from \"{old}\" to \"{name}\" by CDPC.")
+    db.commit()
+    return S.student_out(s)
+
+
+class StudentActiveIn(BaseModel):
+    active: bool
+    reason: str = Field(default="", max_length=300)
+
+
+@router.post("/students/{roll}/active")
+def set_student_active(roll: str, body: StudentActiveIn, actor: Actor = Depends(get_actor), db: Session = Depends(get_db)):
+    """Deactivate a student who was onboarded by mistake or has left; they can no longer sign in and are not emailed.
+    Nothing is deleted: applications, documents and the audit trail are kept, and the account can be reactivated."""
+    actor.require("CDPC")
+    s = db.get(Student, roll.upper())
+    if s is None or s.user is None:
+        raise not_found("Student")
+    if s.user.is_active == body.active:
+        return S.student_out(s)
+    if not body.active and not body.reason.strip():
+        raise bad("Give a reason for deactivating this student.")
+    s.user.is_active = body.active
+    action = "STUDENT_REACTIVATED" if body.active else "STUDENT_DEACTIVATED"
+    detail = f" Reason: {body.reason.strip()}" if body.reason.strip() else ""
+    log(db, actor, "Student", action, f"{s.roll} ({s.name}) {'reactivated' if body.active else 'deactivated'} by CDPC.{detail}")
+    db.commit()
+    return S.student_out(s)
 
 
 # ---------------------------------------------------------------------------

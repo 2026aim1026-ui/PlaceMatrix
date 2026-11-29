@@ -52,7 +52,12 @@ export default function StudentDirectory() {
 
   const columns = [
     { key: 'roll', header: 'Roll number', sortable: true, render: (s) => <span className="mono font-semibold">{s.roll}</span> },
-    { key: 'name', header: 'Name', sortable: true, render: (s) => <span className="whitespace-nowrap font-medium">{s.name}</span> },
+    { key: 'name', header: 'Name', sortable: true, render: (s) => (
+      <span className="flex items-center gap-1.5 whitespace-nowrap">
+        <span className={`font-medium ${s.active === false ? 'text-ink-muted line-through' : ''}`}>{s.name}</span>
+        {s.active === false && <StatusBadge status="DEACTIVATED" />}
+      </span>
+    ) },
     { key: 'branch', header: 'Branch', sortable: true },
     { key: 'degree', header: 'Degree', sortable: true },
     { key: 'cgpa', header: 'CGPA', sortable: true, sortValue: (s) => Number(s.cgpa) || 0, render: (s) => formatCgpa(s.cgpa) },

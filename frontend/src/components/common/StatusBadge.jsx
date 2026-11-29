@@ -29,6 +29,7 @@ const MAP = {
   // invitations / companies / tickets
   INVITED: ['amber', 'Invited'], NOT_INVITED: ['gray', 'Not invited'], REGISTERED: ['green', 'Registered'],
   DECLINED: ['red', 'Declined'], PENDING_APPROVAL: ['amber', 'Awaiting approval'], INACTIVE: ['gray', 'Inactive'],
+  DEACTIVATED: ['red', 'Deactivated'],
   // parser
   READY: ['green', 'Ready'], SKIPPED: ['amber', 'Skipped'], NOT_APPLICANT: ['red', 'Not applicant'],
   DUPLICATE: ['gray', 'Duplicate'], INVALID: ['red', 'Invalid'],

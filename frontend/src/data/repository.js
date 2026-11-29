@@ -269,6 +269,16 @@ export const acceptInvitation = (inviteId) => run(() => api.post(`/api/invitatio
 
 export const declineInvitation = (inviteId) => run(() => api.post(`/api/invitations/${inviteId}/decline`));
 
+/** CDPC: remove an onboarding entry that has not registered yet (added or invited by mistake). */
+export const deleteInvitation = (inviteId) => run(() => api.del(`/api/invitations/${inviteId}`));
+
+/** CDPC: correct a student's name (audited). */
+export const setStudentName = (studentId, name) => run(() => api.put(`/api/students/${studentId}/name`, { name }));
+
+/** CDPC: deactivate (reason required) or reactivate a student account; nothing is deleted. */
+export const setStudentActive = (studentId, active, reason = '') =>
+  run(() => api.post(`/api/students/${studentId}/active`, { active, reason }));
+
 // ---------------------------------------------------------------------------
 // Users, analytics, notifications
 // ---------------------------------------------------------------------------

@@ -74,6 +74,7 @@ def student_out(s: Student) -> dict:
         "defaultResumeId": s.default_resume_id,
         "createdAt": iso(s.created_at),
         "profileState": profile_state(s),
+        "active": bool(s.user.is_active) if s.user is not None else True,
     }
 
 

@@ -119,7 +119,7 @@ sending, and direct SQL edits reaching the API** — and then tries to tamper wi
 Expected ending:
 
 ```
-167/167 checks passed in 12.0s · demo data restored
+194/194 checks passed in 18.4s · demo data restored
 ```
 
 The email checks only *send* when the backend has SMTP configured. To test email without a real mailbox, run the
@@ -334,8 +334,8 @@ Interactive docs with request/response schemas: **http://localhost:8000/docs**.
 | Recruitments | `PUT /api/recruitments/{companyId}/assignment` (change SPOC / verifier), `GET /api/recruitments/{companyId}/history` |
 | Email | `GET /api/email/status`, `POST /api/email/test`, `GET /api/email/recipients`, `POST /api/email/send`, `GET /api/email/logs` |
 | SPOC tools | `POST /api/spoc/bulk-shortlist/preview`, `POST /api/spoc/bulk-shortlist`, `GET /api/drives/{id}/roster.csv` |
-| Invitations | `POST /api/invitations/import`, `/send`, `/{id}/link`, `/{id}/accept`, `/{id}/decline` |
-| Admin | `POST /api/users`, `PUT /api/users/{email}`, `POST /api/users/{email}/reset-password`, `GET /api/analytics/summary`, `GET /api/audit/export.csv`, `POST /api/audit/export-log` |
+| Invitations | `POST /api/invitations/import`, `/send`, `/{id}/link`, `/{id}/accept`, `/{id}/decline`; `DELETE /api/invitations/{id}` (CDPC, only before the student registers) |
+| Admin | `POST /api/users`, `PUT /api/users/{email}`, `POST /api/users/{email}/reset-password`, `PUT /api/students/{roll}/name`, `POST /api/students/{roll}/active`, `GET /api/analytics/summary`, `GET /api/audit/export.csv`, `POST /api/audit/export-log` |
 | Demo | `POST /api/demo/reset` (only when `DEMO_MODE=true`) |
 
 ## 9. Configuration & going to production

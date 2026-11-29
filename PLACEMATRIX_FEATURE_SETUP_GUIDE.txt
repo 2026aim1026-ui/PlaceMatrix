@@ -654,7 +654,7 @@ F8. Automatic self-test
   With the backend running, in backend/ (venv active):
         > python scripts/smoke_test.py --db-check
   It tests every feature through the real API and prints PASS/FAIL per check.
-  Expected: "167/167 checks passed". It resets the demo data, so use it on a
+  Expected: "194/194 checks passed". It resets the demo data, so use it on a
   demo database only. Email sending checks need SMTP configured (C6 is ideal).
 
 ================================================================================

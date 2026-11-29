@@ -76,7 +76,7 @@ def build_state(db: Session, actor: Actor) -> dict:
 
     if role == "CDPC":
         state["adminUsers"] = [S.user_out(u) for u in db.scalars(select(User).where(User.role != "STUDENT").order_by(User.role, User.name))]
-        state["students"] = [S.student_out(s) for s in db.scalars(select(Student).order_by(Student.roll))]
+        state["students"] = [S.student_out(s) for s in db.scalars(select(Student).options(selectinload(Student.user)).order_by(Student.roll))]
         state["documents"] = [S.document_out(d) for d in db.scalars(select(Document).order_by(Document.uploaded_at))]
         state["companies"] = [S.company_out(c) for c in db.scalars(select(Company).order_by(Company.name))]
         state["drives"] = [S.drive_out(d) for d in db.scalars(select(Drive).order_by(Drive.close_at))]
@@ -97,7 +97,7 @@ def build_state(db: Session, actor: Actor) -> dict:
         drives = list(db.scalars(select(Drive).where(Drive.status != "DRAFT")))
         assigned_drives = [d.drive_id for d in drives if d.company_id in assigned]
         state["adminUsers"] = me_user + _counterparts(db, actor, [c.assigned_spoc for c in companies if c.company_id in assigned])
-        state["students"] = [S.student_out(s) for s in db.scalars(select(Student).order_by(Student.roll))]
+        state["students"] = [S.student_out(s) for s in db.scalars(select(Student).options(selectinload(Student.user)).order_by(Student.roll))]
         state["documents"] = [S.document_out(d) for d in db.scalars(select(Document).order_by(Document.uploaded_at))]
         state["companies"] = [S.company_out(c, include_contact=False) for c in companies]
         state["drives"] = [S.drive_out(d) for d in drives]
@@ -117,7 +117,7 @@ def build_state(db: Session, actor: Actor) -> dict:
         state["companies"] = [S.company_out(c) for c in companies]
         state["drives"] = [S.drive_out(d) for d in drives]
         state["applications"] = [S.application_out(a) for a in apps]
-        state["students"] = [S.student_out(s) for s in db.scalars(select(Student).where(Student.roll.in_(rolls)))] if rolls else []
+        state["students"] = [S.student_out(s) for s in db.scalars(select(Student).options(selectinload(Student.user)).where(Student.roll.in_(rolls)))] if rolls else []
         state["documents"] = [S.document_out(d) for d in db.scalars(select(Document).where(Document.doc_id.in_(resume_ids)))] if resume_ids else []
 
     # Non-CDPC staff see their own recent activity in the bell feed.

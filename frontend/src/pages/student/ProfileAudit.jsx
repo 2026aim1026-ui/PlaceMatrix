@@ -64,6 +64,17 @@ export default function ProfileAudit() {
   const locked = student.locked;
   const pending = student.verification === 'PENDING';
   const academicDisabled = locked || pending;
+  // Students may correct their own name only while the profile is unverified; the verifier checks it too.
+  const nameEditable = !academicDisabled && student.placement !== 'PLACED';
+  const [nameDraft, setNameDraft] = useState(student.name);
+  const [savingName, setSavingName] = useState(false);
+  useEffect(() => { setNameDraft(student.name); }, [student.name]);
+
+  const saveName = async () => {
+    setSavingName(true);
+    await toast.result(repo.updateStudentProfile(me.actor, student.id, { name: nameDraft }), 'Name updated', 'Your name was saved.');
+    setSavingName(false);
+  };
 
   const toForm = (s) => ({
     degree: s.degree || '',
@@ -242,7 +253,21 @@ export default function ProfileAudit() {
           <section className="card card-pad">
             <h2 className="card-title mb-4">Personal Information</h2>
             <form onSubmit={contact.handleSubmit(saveContact)} noValidate className="space-y-3">
-              <FormField label="Full name"><input className="input" value={student.name} readOnly disabled /></FormField>
+              {nameEditable ? (
+                <FormField label="Full name" hint="As on your marksheets. Locked once your profile is verified.">
+                  <div className="flex gap-2">
+                    <input className="input" value={nameDraft} maxLength={80} onChange={(e) => setNameDraft(e.target.value)} aria-label="Full name" />
+                    <button type="button" className="btn btn-secondary shrink-0" onClick={saveName}
+                      disabled={savingName || nameDraft.trim().length < 2 || nameDraft.trim() === student.name}>
+                      {savingName ? 'Saving…' : 'Save name'}
+                    </button>
+                  </div>
+                </FormField>
+              ) : (
+                <FormField label="Full name" hint={pending ? 'Locked while your profile is under verification.' : 'Locked after verification — raise a correction ticket to change it.'}>
+                  <input className="input" value={student.name} readOnly disabled />
+                </FormField>
+              )}
               <FormField label="Entry number"><input className="input" value={student.roll} readOnly disabled /></FormField>
               <FormField label="Institute email"><input className="input" value={student.email} readOnly disabled /></FormField>
               <FormField label="Phone" required error={contact.formState.errors.phone?.message}>

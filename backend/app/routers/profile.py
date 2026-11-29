@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from .. import serializers as S
 from ..config import settings
 from ..database import get_db
-from ..models import Document, Student, Ticket
+from ..models import Document, Invitation, Student, Ticket
 from ..rules import (
     ACADEMIC_FIELDS,
     BRANCH_CODES,
@@ -74,11 +74,37 @@ class ProfilePatch(BaseModel):
     patch: dict[str, Any]
 
 
+NAME_RE = re.compile(r"^[A-Za-z][A-Za-z .'\-]{1,79}$")
+
+
+def clean_person_name(value: Any) -> str:
+    """Validate a person's full name: 2-80 characters, letters, spaces, dot, apostrophe and hyphen."""
+    name = re.sub(r"\s+", " ", str(value or "")).strip()
+    if not NAME_RE.match(name):
+        raise bad("Enter a valid full name (2-80 characters: letters, spaces, . ' -).")
+    return name
+
+
+def sync_student_name(db: Session, s: Student, name: str) -> None:
+    """Keep the student's name identical on the profile, the login account and the onboarding list."""
+    s.name = name
+    if s.user is not None:
+        s.user.name = name
+    for inv in db.scalars(select(Invitation).where((Invitation.roll == s.roll) | (Invitation.email == s.user_email))):
+        inv.name = name
+        inv.updated_at = utcnow()
+
+
 def _validate_patch(patch: dict[str, Any]) -> dict[str, Any]:
     clean: dict[str, Any] = {}
     for key, value in patch.items():
+        if key == "name":
+            # Students may correct their own name only while the profile is unverified (checked by the caller);
+            # the verifier compares it with the marksheet like every other academic value.
+            clean[key] = clean_person_name(value)
+            continue
         if key not in ACADEMIC_FIELDS | CONTACT_FIELDS:
-            continue  # name, email and roll come from the Academic Section and cannot be edited
+            continue  # email and roll come from the Academic Section and cannot be edited
         if key == "cgpa":
             v = float(value)
             if not 0 <= v <= 10:
@@ -135,19 +161,29 @@ def update_profile(roll: str, body: ProfilePatch, actor: Actor = Depends(get_act
         raise bad("One of the values is not a valid number.")
     if not patch:
         raise bad("Nothing to update.")
-    touches_academic = any(k in ACADEMIC_FIELDS for k in patch)
+    new_name = patch.pop("name", None)
+    if new_name == s.name:
+        new_name = None
+    touches_academic = new_name is not None or any(k in ACADEMIC_FIELDS for k in patch)
     if touches_academic and s.placement == "PLACED":
         raise bad("Your profile is policy-locked after placement.")
     if touches_academic and s.locked:
         raise bad("Academic record is locked. Raise a correction request instead.")
     if touches_academic and s.verification == "PENDING":
         raise bad("Profile is under verification and cannot be edited right now.")
+    if not patch and new_name is None:
+        return S.student_out(s)
     for key, value in patch.items():
         setattr(s, COLUMN[key], value)
-    if touches_academic:
+    if new_name is not None:
+        old_name = s.name
+        sync_student_name(db, s, new_name)
+        log(db, actor, "Profile", "NAME_UPDATED", f"{s.roll} changed their name from \"{old_name}\" to \"{new_name}\".")
+    if any(k in ACADEMIC_FIELDS for k in patch):
         _sync_claimed_values(db, s)
-    log(db, actor, "Profile", "ACADEMIC_RECORD_UPDATED" if touches_academic else "CONTACT_UPDATED",
-        f"{s.roll} updated {', '.join(patch.keys())}.")
+    if patch:
+        log(db, actor, "Profile", "ACADEMIC_RECORD_UPDATED" if any(k in ACADEMIC_FIELDS for k in patch) else "CONTACT_UPDATED",
+            f"{s.roll} updated {', '.join(patch.keys())}.")
     db.commit()
     return S.student_out(s)
 

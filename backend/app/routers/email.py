@@ -20,7 +20,7 @@ from .. import emailer
 from ..config import settings
 from ..database import get_db
 from ..emailer import OutgoingEmail
-from ..models import Application, Company, Drive, EmailLog, Student
+from ..models import Application, Company, Drive, EmailLog, Student, User
 from ..rules import STAGE_LABELS, evaluate_eligibility, utcnow
 from ..security import short_id
 from ..serializers import iso
@@ -103,7 +103,8 @@ def _allowed_students(db: Session, actor: Actor, drive: Drive | None, company: C
     else:
         apps = {}
     out: dict[str, dict] = {}
-    for s in db.scalars(select(Student).order_by(Student.roll)):
+    active = select(User.email).where(User.is_active.is_(True))
+    for s in db.scalars(select(Student).where(Student.user_email.in_(active)).order_by(Student.roll)):  # deactivated students are never emailed
         app = apps.get(s.roll)
         elig = evaluate_eligibility(s, drive) if drive is not None else None
         eligible = bool(elig and elig.eligible)

@@ -442,9 +442,10 @@ def run(db_check: bool) -> None:
 
     # -----------------------------------------------------------------------------------------
     run_feature_checks(student=student, cdpc=cdpc, spoc=spoc, spoc2=spoc2, verifier=verifier, viewonly=viewonly)
+    run_record_management_checks(cdpc=cdpc, spoc=spoc, student=student)
 
     if db_check:
-        section("20. Database integrity (direct SQL)")
+        section("23. Database integrity (direct SQL)")
         try:
             import psycopg  # noqa: F401
         except ImportError:
@@ -467,7 +468,7 @@ def run(db_check: bool) -> None:
                 rows = conn.execute("SELECT profile_state, count(*) FROM v_student_profile_state GROUP BY 1").fetchall()
                 check("v_student_profile_state view reports the state machine", any(r[0] == "POLICY_LOCKED" for r in rows), str(rows))
 
-                section("21. Direct database edits reach the website")
+                section("24. Direct database edits reach the website")
                 before = call("GET", "/api/sync", token=cdpc_token()).json["version"]
                 conn.execute("UPDATE companies SET industry = 'Edited directly in SQL' WHERE company_id = 'c-02'")
                 changed = False
@@ -643,6 +644,76 @@ def run_feature_checks(*, student, cdpc, spoc, spoc2, verifier, viewonly) -> Non
     spoc_logs = call("GET", "/api/email/logs", token=spoc).json["logs"]
     check("SPOC log shows only their recruitments' emails", spoc_logs and all(e["companyId"] == "c-03" or e["senderEmail"] == f"spoc@{DOMAIN}" for e in spoc_logs))
     check("Email actions are in the audit trail", {"INVITATION_EMAILED", "EMAIL_SENT"} <= audit_actions(cdpc))
+
+
+def run_record_management_checks(*, cdpc, spoc, student) -> None:
+    """Name corrections (student + CDPC), deleting mistaken invitations, deactivating/reactivating students."""
+    # -----------------------------------------------------------------------------------------
+    section("20. Student name corrections")
+    aditi_email = f"2026csb1061@{DOMAIN}"
+    aditi = login(aditi_email, "aditi-secret-1")  # registered in section 10, profile still DRAFT
+    r = call("PATCH", "/api/students/2026CSB1061/profile", {"patch": {"name": "Aditi  Verma-Rao"}}, token=aditi)
+    check("Student corrects own name while profile is a draft", r.status == 200 and r.json["name"] == "Aditi Verma-Rao", r.detail)
+    st = state(cdpc)
+    inv = next((i for i in st["invitations"] if i["entryNo"] == "2026CSB1061"), {})
+    user_name = call("GET", "/api/auth/me", token=aditi).json.get("name")
+    check("New name synced to onboarding list and login account", inv.get("name") == "Aditi Verma-Rao" and user_name == "Aditi Verma-Rao",
+          f"{inv.get('name')} / {user_name}")
+    r = call("PATCH", "/api/students/2026CSB1061/profile", {"patch": {"name": "x1<script>"}}, token=aditi)
+    check("Invalid name rejected by validation", r.status == 400, r.detail)
+    locked = next(s for s in st["students"] if s["locked"])
+    tok_locked = login(locked["email"])
+    r = call("PATCH", f"/api/students/{locked['roll']}/profile", {"patch": {"name": "Someone Else"}}, token=tok_locked)
+    check("Verified & locked student cannot change their name", r.status == 400 and "locked" in r.detail.lower(), r.detail)
+    pending = next((s for s in st["students"] if s["verification"] == "PENDING"), None)
+    if pending:
+        r = call("PATCH", f"/api/students/{pending['roll']}/profile", {"patch": {"name": "Changed While Pending"}}, token=login(pending["email"]))
+        check("Name cannot change while the profile is under verification", r.status == 400, r.detail)
+    r = call("PUT", f"/api/students/{locked['roll']}/name", {"name": "Corrected By Cdpc"}, token=cdpc)
+    check("CDPC corrects any student's name (even when locked)", r.status == 200 and r.json["name"] == "Corrected By Cdpc", r.detail)
+    check("SPOC cannot change a student's name (403)", call("PUT", f"/api/students/{locked['roll']}/name", {"name": "Nope Name"}, token=spoc).status == 403)
+    check("Student cannot use the CDPC name endpoint (403)", call("PUT", "/api/students/2026CSB1061/name", {"name": "Self Admin"}, token=aditi).status == 403)
+    check("Name changes are in the audit trail", {"NAME_UPDATED", "STUDENT_NAME_CHANGED"} <= audit_actions(cdpc))
+
+    # -----------------------------------------------------------------------------------------
+    section("21. Deleting a mistaken onboarding entry")
+    r = call("POST", "/api/invitations/import", {"rows": [{"entryNo": "2026EEB1099", "name": "Added By Mistake"}]}, token=cdpc)
+    check("Mistaken entry imported", r.status == 200 and r.json["added"] == ["2026EEB1099"], r.detail)
+    mistake = next(i for i in state(cdpc)["invitations"] if i["entryNo"] == "2026EEB1099")
+    r = call("POST", "/api/invitations/send", {"ids": [mistake["id"]]}, token=cdpc)
+    link = r.json["links"][0]["link"] if r.status == 200 else ""
+    tok = link.split("token=")[-1]
+    check("SPOC cannot delete onboarding entries (403)", call("DELETE", f"/api/invitations/{mistake['id']}", token=spoc).status == 403)
+    r = call("DELETE", f"/api/invitations/{mistake['id']}", token=cdpc)
+    check("CDPC deletes an invited-but-unregistered entry", r.status == 200, r.detail)
+    check("Entry is gone from the onboarding list", all(i["entryNo"] != "2026EEB1099" for i in state(cdpc)["invitations"]))
+    check("Its activation link no longer works", call("GET", f"/api/auth/invite-info?token={tok}").status != 200)
+    r = call("POST", "/api/auth/login", {"email": f"2026eeb1099@{DOMAIN}", "password": "whatever-1"})
+    check("The unused login was removed too", r.status in (403, 404), r.detail)
+    reg = next(i for i in state(cdpc)["invitations"] if i["entryNo"] == "2026CSB1061")
+    r = call("DELETE", f"/api/invitations/{reg['id']}", token=cdpc)
+    check("Registered students cannot be deleted (deactivate instead)", r.status == 400 and "deactivate" in r.detail.lower(), r.detail)
+    check("Deletion is in the audit trail", "INVITATION_DELETED" in audit_actions(cdpc))
+
+    # -----------------------------------------------------------------------------------------
+    section("22. Deactivating and reactivating a student")
+    r = call("POST", "/api/students/2026CSB1061/active", {"active": False}, token=cdpc)
+    check("Deactivation requires a reason", r.status == 400, r.detail)
+    check("SPOC cannot deactivate students (403)",
+          call("POST", "/api/students/2026CSB1061/active", {"active": False, "reason": "test"}, token=spoc).status == 403)
+    r = call("POST", "/api/students/2026CSB1061/active", {"active": False, "reason": "Onboarded by mistake (test)"}, token=cdpc)
+    check("CDPC deactivates a student", r.status == 200 and r.json["active"] is False, r.detail)
+    r = call("POST", "/api/auth/login", {"email": aditi_email, "password": "aditi-secret-1"})
+    check("Deactivated student cannot sign in", r.status == 403 and "deactivated" in r.detail.lower(), r.detail)
+    check("Their existing session stops working", call("GET", "/api/state", token=aditi).status in (401, 403))
+    recips = call("GET", "/api/email/recipients", token=cdpc).json.get("students", [])
+    check("Deactivated student is excluded from email recipients", recips and all(c["roll"] != "2026CSB1061" for c in recips))
+    s_row = student_by(state(cdpc), "2026CSB1061")
+    check("Record is kept and marked inactive for CDPC", s_row is not None and s_row["active"] is False)
+    r = call("POST", "/api/students/2026CSB1061/active", {"active": True}, token=cdpc)
+    check("CDPC reactivates the student", r.status == 200 and r.json["active"] is True, r.detail)
+    check("Reactivated student signs in with the same password", login(aditi_email, "aditi-secret-1") is not None)
+    check("Deactivate / reactivate are in the audit trail", {"STUDENT_DEACTIVATED", "STUDENT_REACTIVATED"} <= audit_actions(cdpc))
 
 
 def main() -> int:
