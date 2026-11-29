@@ -46,6 +46,9 @@ class Actor:
     student: Student | None = None
     invitation: Invitation | None = None
     back_to: str | None = None
+    # A student SPOC (one account, role SPOC, linked to their own student record) who switched to their
+    # candidate feed acts as a STUDENT: no SPOC powers until they switch back.
+    acting_student: bool = False
 
     @property
     def email(self) -> str:
@@ -57,7 +60,7 @@ class Actor:
 
     @property
     def role(self) -> str:
-        return self.user.role
+        return "STUDENT" if self.acting_student else self.user.role
 
     @property
     def roll(self) -> str | None:
@@ -93,8 +96,21 @@ def reviews_company(actor: Actor, company: Company | None) -> bool:
     return actor.role == "CDPC" or (actor.role == "VERIFIER" and company.assigned_verifier == actor.email)
 
 
-def resolve_actor(db: Session, user: User, back_to: str | None = None) -> Actor:
+def is_student_spoc(db: Session, user: User) -> bool:
+    """True when this SPOC account is the same person's own student account (same email)."""
+    if user.role != "SPOC" or not user.linked_student_roll:
+        return False
+    s = db.get(Student, user.linked_student_roll)
+    return s is not None and s.user_email == user.email
+
+
+def resolve_actor(db: Session, user: User, back_to: str | None = None, token_role: str | None = None) -> Actor:
     actor = Actor(user=user, back_to=back_to)
+    # A student who was made SPOC while signed in keeps their student session until they sign in again.
+    if ((back_to and back_to == user.email) or token_role == "STUDENT") and is_student_spoc(db, user):
+        actor.acting_student = True  # student SPOC viewing their own candidate feed
+        actor.student = db.get(Student, user.linked_student_roll)
+        return actor
     if user.role == "STUDENT":
         actor.student = db.scalar(select(Student).where(Student.user_email == user.email))
         if actor.student is None:
@@ -120,7 +136,7 @@ def get_actor(authorization: str | None = Header(default=None), db: Session = De
     user = db.get(User, claims.get("sub"))
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Account is disabled or no longer exists")
-    return resolve_actor(db, user, claims.get("back"))
+    return resolve_actor(db, user, claims.get("back"), claims.get("role"))
 
 
 def get_optional_actor(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> Actor | None:

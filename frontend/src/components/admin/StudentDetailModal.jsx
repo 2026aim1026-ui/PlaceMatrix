@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FileText, Eye, ShieldCheck, Unlock, Mail, Pencil, UserX, UserCheck } from 'lucide-react';
+import { FileText, Eye, ShieldCheck, Unlock, Mail, Pencil, UserX, UserCheck, Briefcase } from 'lucide-react';
 import Modal from '../common/Modal';
 import StatusBadge from '../common/StatusBadge';
 import ConfirmationDialog from '../common/ConfirmationDialog';
@@ -26,6 +26,7 @@ export default function StudentDetailModal({ studentId, onClose }) {
   const [nameDraft, setNameDraft] = useState('');
   const [savingName, setSavingName] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [spocDialog, setSpocDialog] = useState(false);
   const s = studentById.get(studentId);
   if (!s) return null;
 
@@ -45,7 +46,7 @@ export default function StudentDetailModal({ studentId, onClose }) {
   return (
     <>
       <Modal
-        open={!preview && !emailing && !editingName && !toggling}
+        open={!preview && !emailing && !editingName && !toggling && !spocDialog}
         onClose={onClose}
         size="xl"
         title={`${s.name} · ${s.roll}`}
@@ -63,6 +64,11 @@ export default function StudentDetailModal({ studentId, onClose }) {
                 {active ? <><UserX className="h-4 w-4" /> Deactivate</> : <><UserCheck className="h-4 w-4" /> Reactivate</>}
               </button>
             )}
+            {isCdpc && active && (
+              <button type="button" className="btn btn-secondary" onClick={() => setSpocDialog(true)}>
+                <Briefcase className="h-4 w-4" /> {s.isSpoc ? 'Remove SPOC role' : 'Make SPOC'}
+              </button>
+            )}
             {isCdpc && <button type="button" className="btn btn-secondary" onClick={() => { setNameDraft(s.name); setEditingName(true); }}><Pencil className="h-4 w-4" /> Edit name</button>}
             {isCdpc && active && <button type="button" className="btn btn-secondary" onClick={() => setEmailing(true)}><Mail className="h-4 w-4" /> Email student</button>}
             <button type="button" className="btn btn-secondary" onClick={onClose}>Close</button>
@@ -78,6 +84,7 @@ export default function StudentDetailModal({ studentId, onClose }) {
             )}
             <div className="mb-2 flex flex-wrap gap-1.5">
               {!active && <StatusBadge status="DEACTIVATED" label="Deactivated" />}
+              {s.isSpoc && <StatusBadge status="ASSIGNMENT" label="Student SPOC" />}
               <StatusBadge status={s.verification} icon />
               {s.locked && <StatusBadge status="LOCKED" icon />}
               <StatusBadge status={s.placement} label={s.placedCompany ? `Placed · ${s.placedCompany}` : undefined} />
@@ -148,6 +155,22 @@ export default function StudentDetailModal({ studentId, onClose }) {
           onChange={(e) => setNameDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && nameDraft.trim().length >= 2) saveName(); }} />
         <p className="mt-1 text-[11px] text-ink-muted">Letters, spaces, dot, apostrophe and hyphen. Currently: {s.name}</p>
       </Modal>
+
+      <ConfirmationDialog
+        open={spocDialog}
+        onClose={() => setSpocDialog(false)}
+        tone={s.isSpoc ? 'danger' : 'primary'}
+        title={s.isSpoc ? `Remove SPOC role from ${s.name}?` : `Make ${s.name} a student SPOC?`}
+        confirmLabel={s.isSpoc ? 'Remove SPOC role' : 'Make SPOC'}
+        message={s.isSpoc
+          ? 'They go back to being a student only. Reassign their companies first. Their student profile and applications are not changed.'
+          : <>Same login ({s.email}). They will land in the <strong>SPOC workspace</strong> and can use <strong>Switch to My Candidate Feed</strong> to apply for jobs as a student. They can never apply to drives of companies they manage. Then assign them companies in Recruitments / Companies &amp; SPOCs.</>}
+        onConfirm={async () => {
+          await toast.result(repo.setStudentSpoc(s.id, !s.isSpoc), s.isSpoc ? 'SPOC role removed' : 'Student SPOC added',
+            s.isSpoc ? `${s.name} is a student only again.` : `${s.name} can now be assigned companies. Ask them to sign in again.`);
+          setSpocDialog(false);
+        }}
+      />
 
       <ConfirmationDialog
         open={toggling}

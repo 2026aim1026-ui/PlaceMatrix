@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus, Lock, FileText, Eye, Trash2, Star, Upload, RefreshCw, FolderOpen, Pencil, History } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -13,6 +14,7 @@ import { useCurrentUser } from '../../hooks/useCurrentUser';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { DOC_TYPES } from '../../constants';
+import { missingForSubmission } from '../../utils/profileRules';
 import { formatBytes, fileExt } from '../../utils/format';
 import { formatDate } from '../../utils/dateUtils';
 
@@ -22,7 +24,7 @@ const OTHER = ['ID_PROOF', 'PORTFOLIO', 'CERTIFICATE', 'OTHER'];
 export default function Documents() {
   const { student, documents, resumes, applications } = useStudentData();
   const me = useCurrentUser();
-  const { repo, config } = useData();
+  const { db, repo, config } = useData();
   const toast = useToast();
   const [upload, setUpload] = useState(null); // { type } or { versionOf: doc }
   const [preview, setPreview] = useState(null);
@@ -33,6 +35,9 @@ export default function Documents() {
 
   const academicLocked = student.locked || student.verification === 'PENDING';
   const otherDocs = documents.filter((d) => OTHER.includes(d.type));
+  // Guide the student back to Profile Audit once nothing is missing and the profile is not yet submitted.
+  const readyToSubmit = !student.locked && ['NOT_SUBMITTED', 'REVISION', 'REJECTED'].includes(student.verification)
+    && missingForSubmission(db, student).length === 0;
 
   const setDefault = (doc) => toast.result(repo.setDefaultResume(me.actor, student.id, doc.id), 'Default resume updated', `${doc.label || doc.fileName} will be used for 1-click apply.`);
   const doRemove = async () => {
@@ -47,6 +52,13 @@ export default function Documents() {
         description="Two repositories: academic proofs that back your Profile Audit, and the resumes you attach to applications."
         actions={<button type="button" className="btn btn-primary" onClick={() => setUpload({ type: 'RESUME' })}><Plus className="h-4 w-4" /> Upload document</button>}
       />
+
+      {readyToSubmit && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/30 bg-success-50 p-4 text-sm">
+          <span className="font-medium text-success">All required documents are uploaded. Next, submit your profile for verification.</span>
+          <Link to="/student/profile" className="btn btn-primary btn-sm">Back to Profile Audit to submit →</Link>
+        </div>
+      )}
 
       {/* 1 · Academic */}
       <section className="card mb-4">

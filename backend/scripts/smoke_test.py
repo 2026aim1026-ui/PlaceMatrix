@@ -445,7 +445,7 @@ def run(db_check: bool) -> None:
     run_record_management_checks(cdpc=cdpc, spoc=spoc, student=student)
 
     if db_check:
-        section("23. Database integrity (direct SQL)")
+        section("24. Database integrity (direct SQL)")
         try:
             import psycopg  # noqa: F401
         except ImportError:
@@ -468,7 +468,7 @@ def run(db_check: bool) -> None:
                 rows = conn.execute("SELECT profile_state, count(*) FROM v_student_profile_state GROUP BY 1").fetchall()
                 check("v_student_profile_state view reports the state machine", any(r[0] == "POLICY_LOCKED" for r in rows), str(rows))
 
-                section("24. Direct database edits reach the website")
+                section("25. Direct database edits reach the website")
                 before = call("GET", "/api/sync", token=cdpc_token()).json["version"]
                 conn.execute("UPDATE companies SET industry = 'Edited directly in SQL' WHERE company_id = 'c-02'")
                 changed = False
@@ -714,6 +714,71 @@ def run_record_management_checks(*, cdpc, spoc, student) -> None:
     check("CDPC reactivates the student", r.status == 200 and r.json["active"] is True, r.detail)
     check("Reactivated student signs in with the same password", login(aditi_email, "aditi-secret-1") is not None)
     check("Deactivate / reactivate are in the audit trail", {"STUDENT_DEACTIVATED", "STUDENT_REACTIVATED"} <= audit_actions(cdpc))
+
+    run_student_spoc_checks(cdpc=cdpc, spoc=spoc)
+
+
+def run_student_spoc_checks(*, cdpc, spoc) -> None:
+    """One account, two roles: a registered student becomes a SPOC, switches to their candidate feed and back,
+    and can never apply to drives of a company they coordinate."""
+    section("23. Student SPOC (same email, switch, conflict of interest)")
+    st = state(cdpc)
+    cand = None
+    for s in st["students"]:
+        if s["verification"] != "VERIFIED" or s["placement"] != "UNPLACED" or s.get("isSpoc") or s["active"] is False:
+            continue
+        tok = login(s["email"])
+        drives = [d for d in call("GET", "/api/drives/eligible", token=tok).json["drives"] if d["canApply"]]
+        if len({d["companyId"] for d in drives}) >= 2:
+            cand, cand_tok, cand_drives = s, tok, drives
+            break
+    if not check("Found a verified student with open drives at two companies", cand is not None):
+        return
+    roll, email = cand["roll"], cand["email"]
+    own = cand_drives[0]
+    other = next(d for d in cand_drives if d["companyId"] != own["companyId"])
+    company = next(c for c in st["companies"] if c["id"] == own["companyId"])
+    previous_spoc = company.get("spocId")
+
+    check("SPOC cannot make a student SPOC (403)", call("POST", f"/api/students/{roll}/spoc", {"enable": True}, token=spoc).status == 403)
+    r = call("POST", f"/api/students/{roll}/spoc", {"enable": True}, token=cdpc)
+    check("CDPC makes a registered student a SPOC (same account)", r.status == 200 and r.json["isSpoc"] is True, r.detail)
+    r = call("GET", "/api/auth/me", token=cand_tok)
+    check("A session opened before the change stays a student session", r.status == 200 and r.json["role"] == "STUDENT", r.detail)
+    r = call("PUT", f"/api/recruitments/{company['id']}/assignment", {"spocId": email, "reason": "student SPOC test"}, token=cdpc)
+    check("Student SPOC assigned to a recruitment", r.status == 200, r.detail)
+
+    r = call("POST", "/api/auth/login", {"email": email, "password": PW})
+    spoc_tok = r.json.get("token") if r.status == 200 else None
+    check("Same email and password sign in to the SPOC workspace", r.status == 200 and r.json["role"] == "SPOC" and r.json["linkedStudentId"] == roll, r.detail)
+    sst = state(spoc_tok)
+    check("SPOC workspace shows the assigned recruitment", any(c["id"] == company["id"] for c in sst["companies"]))
+    r = call("POST", "/api/auth/switch-to-student", token=spoc_tok)
+    feed_tok = r.json.get("token") if r.status == 200 else None
+    check("Switch to My Candidate Feed → acts as the student", r.status == 200 and r.json["role"] == "STUDENT" and r.json["userId"] == roll and r.json["backTo"] == email, r.detail)
+    check("In the candidate feed the SPOC tools are blocked (403)",
+          call("GET", f"/api/email/recipients?companyId={company['id']}", token=feed_tok).status == 403)
+    r = call("POST", "/api/applications/apply", {"driveId": own["id"]}, token=feed_tok)
+    check("Cannot apply to a drive of a company they coordinate", r.status == 403 and "SPOC" in r.detail, r.detail)
+    r = call("POST", "/api/applications/apply", {"driveId": other["id"]}, token=feed_tok)
+    check("Can still apply to other companies' drives as a student", r.status == 200, r.detail)
+    r = call("POST", "/api/auth/switch-back", token=feed_tok)
+    check("Back to SPOC workspace", r.status == 200 and r.json["role"] == "SPOC" and not r.json["backTo"], r.detail)
+
+    r = call("POST", "/api/users", {"email": email, "name": cand["name"], "role": "VERIFIER", "title": ""}, token=cdpc)
+    check("A student's email cannot become a verifier/admin account", r.status == 409, r.detail)
+    r = call("PUT", f"/api/users/{email}", {"role": "VERIFIER"}, token=cdpc)
+    check("A student SPOC's role cannot be changed to verifier", r.status == 400, r.detail)
+    r = call("POST", f"/api/students/{roll}/spoc", {"enable": False}, token=cdpc)
+    check("SPOC role cannot be removed while they still manage a recruitment", r.status == 400, r.detail)
+    call("PUT", f"/api/recruitments/{company['id']}/assignment", {"spocId": previous_spoc, "reason": "restore"}, token=cdpc)
+    r = call("POST", f"/api/students/{roll}/spoc", {"enable": False}, token=cdpc)
+    check("After reassignment, CDPC removes the SPOC role", r.status == 200 and r.json["isSpoc"] is False, r.detail)
+    r = call("POST", "/api/auth/login", {"email": email, "password": PW})
+    check("They sign in as a student again; profile unchanged", r.status == 200 and r.json["role"] == "STUDENT" and r.json["userId"] == roll, r.detail)
+    r = call("POST", "/api/users", {"email": email, "name": cand["name"], "role": "SPOC", "title": ""}, token=cdpc)
+    check("Users & Roles: adding a registered student's email as SPOC promotes them", r.status == 200 and r.json.get("studentSpoc") is True, r.detail)
+    check("Student SPOC changes are in the audit trail", {"STUDENT_SPOC_ASSIGNED", "STUDENT_SPOC_REMOVED"} <= audit_actions(cdpc))
 
 
 def main() -> int:

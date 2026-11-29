@@ -51,14 +51,15 @@ class ChangePasswordIn(BaseModel):
 
 def session_out(actor: Actor, token: str | None = None) -> dict:
     u = actor.user
+    role = actor.role  # a student SPOC in their candidate feed is a STUDENT for this session
     out = {
-        "role": u.role,
-        "userId": (actor.student.roll if actor.student else None) if u.role == "STUDENT" else u.email,
+        "role": role,
+        "userId": (actor.student.roll if actor.student else None) if role == "STUDENT" else u.email,
         "inviteId": actor.invitation.invitation_id if actor.invitation else None,
         "email": u.email,
         "name": u.name,
         "title": u.title,
-        "canVerify": u.can_verify or u.role == "CDPC",
+        "canVerify": role != "STUDENT" and (u.can_verify or role == "CDPC"),
         "linkedStudentId": u.linked_student_roll,
         "backTo": actor.back_to,
     }

@@ -155,7 +155,11 @@ function UserFormModal({ open, user = null, onClose, onCreated, domain }) {
       : await repo.createUser({ email: v.email.trim(), name: v.name.trim(), role: v.role, title: v.title.trim(), canVerify: v.canVerify, linkedStudentId: v.role === 'SPOC' ? (v.linkedStudentId || null) : null });
     setBusy(false);
     if (!res.ok) { setError(res.error); return; }
-    toast.success(user ? 'User updated' : 'Staff user created', v.name);
+    if (res.result?.studentSpoc) {
+      toast.success('Student SPOC added', `${v.name} keeps their student account and can switch to the SPOC workspace.`);
+    } else {
+      toast.success(user ? 'User updated' : 'Staff user created', v.name);
+    }
     onCreated?.(res.result);
     onClose();
   };

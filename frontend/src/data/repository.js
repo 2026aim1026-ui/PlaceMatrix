@@ -275,6 +275,9 @@ export const deleteInvitation = (inviteId) => run(() => api.del(`/api/invitation
 /** CDPC: correct a student's name (audited). */
 export const setStudentName = (studentId, name) => run(() => api.put(`/api/students/${studentId}/name`, { name }));
 
+/** CDPC: give a registered student the SPOC role on their own account (or remove it). */
+export const setStudentSpoc = (studentId, enable) => run(() => api.post(`/api/students/${studentId}/spoc`, { enable }));
+
 /** CDPC: deactivate (reason required) or reactivate a student account; nothing is deleted. */
 export const setStudentActive = (studentId, active, reason = '') =>
   run(() => api.post(`/api/students/${studentId}/active`, { active, reason }));

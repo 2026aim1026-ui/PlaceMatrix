@@ -21,7 +21,7 @@ from ..database import get_db
 from ..models import Application, AuditLog, Company, Document, Drive, Invitation, Student, Ticket, User
 from ..rules import BRANCH_CODES, utcnow
 from ..security import hash_password
-from ..services import Actor, bad, conflict, get_actor, log, not_found
+from ..services import Actor, bad, conflict, get_actor, is_student_spoc, log, not_found
 from .profile import clean_person_name, sync_student_name
 
 router = APIRouter(prefix="/api", tags=["administration"])
@@ -72,7 +72,17 @@ def create_user(body: UserIn, actor: Actor = Depends(get_actor), db: Session = D
         raise bad(f"Staff accounts must use an @{settings.allowed_email_domain} address.")
     if body.role not in STAFF_ROLES:
         raise bad("Role must be VERIFIER, SPOC or CDPC. Students join through onboarding invitations.")
-    if db.get(User, email):
+    existing = db.get(User, email)
+    if existing is not None:
+        student = db.scalar(select(Student).where(Student.user_email == email))
+        if existing.role == "STUDENT" and student is not None and body.role == "SPOC":
+            # A registered student becomes a student SPOC on the same account (no second email needed).
+            _make_student_spoc(db, actor, student, title=body.title)
+            db.commit()
+            return {"user": S.user_out(existing), "temporaryPassword": None, "studentSpoc": True}
+        if existing.role == "STUDENT":
+            raise conflict("This email belongs to a registered student. Only the SPOC role can be added to it "
+                           "(choose role SPOC, or use Student Records → Make SPOC).")
         raise conflict("An account with this email already exists.")
     if body.password is not None and len(body.password) < 8:
         raise bad("Password must be at least 8 characters.")
@@ -94,6 +104,17 @@ def update_user(email: str, body: UserPatch, actor: Actor = Depends(get_actor), 
     if u is None or u.role == "STUDENT":
         raise not_found("Staff user")
     changes = []
+    if is_student_spoc(db, u):
+        if body.role is not None and body.role != u.role:
+            raise bad("This is a student SPOC. Use Student Records → Remove SPOC role to make them a student only.")
+        if "linkedStudentId" in body.model_fields_set and body.linkedStudentId != u.linked_student_roll:
+            raise bad("A student SPOC stays linked to their own student record.")
+        if body.canVerify:
+            raise bad("A student SPOC cannot get verification rights.")
+        if body.name is not None and body.name.strip() and body.name.strip() != u.name:
+            sync_student_name(db, db.get(Student, u.linked_student_roll), clean_person_name(body.name))
+            changes.append("name updated")
+            body.name = None
     if body.role is not None and body.role != u.role:
         if body.role not in STAFF_ROLES:
             raise bad("Unknown role.")
@@ -160,6 +181,46 @@ def set_student_name(roll: str, body: StudentNameIn, actor: Actor = Depends(get_
     old = s.name
     sync_student_name(db, s, name)
     log(db, actor, "Student", "STUDENT_NAME_CHANGED", f"{s.roll}: name changed from \"{old}\" to \"{name}\" by CDPC.")
+    db.commit()
+    return S.student_out(s)
+
+
+def _make_student_spoc(db: Session, actor: Actor, s: Student, title: str | None = None) -> None:
+    u = s.user
+    if u is None or not u.is_active:
+        raise bad("This student's account is deactivated. Reactivate it first.")
+    if u.role != "STUDENT":
+        raise bad("This student is already a SPOC.")
+    u.role = "SPOC"
+    u.linked_student_roll = s.roll
+    u.can_verify = False
+    u.title = (title or "").strip() or "Student SPOC"
+    log(db, actor, "User", "STUDENT_SPOC_ASSIGNED",
+        f"{s.roll} ({s.name}) is now a student SPOC on the same account; they keep their student profile.")
+
+
+class StudentSpocIn(BaseModel):
+    enable: bool
+
+
+@router.post("/students/{roll}/spoc")
+def set_student_spoc(roll: str, body: StudentSpocIn, actor: Actor = Depends(get_actor), db: Session = Depends(get_db)):
+    """Give a registered student the SPOC role on their own account (one email, switch between the SPOC workspace
+    and their own candidate feed), or take it away again. They can never apply to drives of companies they manage."""
+    actor.require("CDPC")
+    s = db.get(Student, roll.upper())
+    if s is None or s.user is None:
+        raise not_found("Student")
+    u = s.user
+    if body.enable:
+        _make_student_spoc(db, actor, s)
+    else:
+        if not is_student_spoc(db, u):
+            raise bad("This student is not a SPOC.")
+        if db.scalar(select(Company.company_id).where(Company.assigned_spoc == u.email).limit(1)):
+            raise bad("Reassign this SPOC's companies to someone else first (Recruitments → Change).")
+        u.role, u.linked_student_roll, u.title = "STUDENT", None, "Student"
+        log(db, actor, "User", "STUDENT_SPOC_REMOVED", f"{s.roll} ({s.name}) is no longer a SPOC; student profile unchanged.")
     db.commit()
     return S.student_out(s)
 

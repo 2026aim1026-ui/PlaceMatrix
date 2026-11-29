@@ -50,6 +50,9 @@ def apply(body: ApplyIn, actor: Actor = Depends(get_actor), db: Session = Depend
     drive = db.get(Drive, body.driveId)
     if drive is None or drive.status == "DRAFT" or drive.company.status != "APPROVED":
         raise not_found("Drive")
+    if drive.company.assigned_spoc and drive.company.assigned_spoc == s.user_email:
+        # Conflict of interest: a student SPOC never applies to a recruitment they coordinate.
+        raise forbidden(f"You are the SPOC for {drive.company.name}, so you cannot apply to its drives.")
     existing = db.scalar(select(Application).where(Application.drive_id == drive.drive_id, Application.roll == s.roll))
     ok, reason = can_apply(s, drive, existing)
     if not ok:

@@ -75,6 +75,7 @@ def student_out(s: Student) -> dict:
         "createdAt": iso(s.created_at),
         "profileState": profile_state(s),
         "active": bool(s.user.is_active) if s.user is not None else True,
+        "isSpoc": bool(s.user is not None and s.user.role == "SPOC" and s.user.linked_student_roll == s.roll),
     }
 
 

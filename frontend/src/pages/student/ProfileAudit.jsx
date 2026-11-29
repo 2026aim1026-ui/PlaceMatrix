@@ -32,6 +32,9 @@ function LockedTag() {
   return <span className="inline-flex items-center gap-0.5 rounded bg-warning-50 px-1 text-[10px] font-semibold text-amber-700"><Lock className="h-2.5 w-2.5" />Locked</span>;
 }
 
+// Steps that take the student somewhere when tapped.
+const STEP_LINKS = { 2: '/student/documents' };
+
 function Stepper({ done }) {
   return (
     <ol className="flex items-start">
@@ -44,7 +47,11 @@ function Stepper({ done }) {
             <span className={`relative z-10 flex h-6 w-6 items-center justify-center rounded-full ring-4 ring-white ${complete ? 'bg-success text-white' : current ? 'bg-white text-brand ring-brand/20 border-2 border-brand' : 'bg-line text-ink-muted'}`}>
               {complete ? <Check className="h-3.5 w-3.5" aria-hidden /> : <span className="text-[10px] font-bold">{i + 1}</span>}
             </span>
-            <span className={`mt-2 text-[10px] font-semibold uppercase tracking-wide sm:text-[11px] ${complete ? 'text-ink' : 'text-ink-muted'}`}>{s}</span>
+            {STEP_LINKS[i] ? (
+              <Link to={STEP_LINKS[i]} className="mt-2 text-[10px] font-semibold uppercase tracking-wide text-brand underline underline-offset-2 sm:text-[11px]" title="Open the Documents tab">{s}</Link>
+            ) : (
+              <span className={`mt-2 text-[10px] font-semibold uppercase tracking-wide sm:text-[11px] ${complete ? 'text-ink' : 'text-ink-muted'}`}>{s}</span>
+            )}
             <span className="sr-only">{complete ? 'completed' : current ? 'current step' : 'not started'}</span>
           </li>
         );
@@ -175,7 +182,14 @@ export default function ProfileAudit() {
       {!locked && !pending && missing.length > 0 && (
         <div className="mb-4 rounded-xl border border-line bg-white p-4 text-sm">
           <p className="font-semibold text-ink">Before you can submit:</p>
-          <ul className="mt-1 list-inside list-disc text-ink-soft">{missing.map((m) => <li key={m}>{m === 'cgpa' ? 'Enter your CGPA' : m === 'class10' ? 'Enter Class 10 %' : m === 'class12' ? 'Enter Class 12 %' : `Upload ${m}`}</li>)}</ul>
+          <ul className="mt-1 list-inside list-disc text-ink-soft">{missing.map((m) => (
+            <li key={m}>{m === 'cgpa' ? 'Enter your CGPA' : m === 'class10' ? 'Enter Class 10 %' : m === 'class12' ? 'Enter Class 12 %' : (
+              <Link to="/student/documents" className="font-medium text-brand underline underline-offset-2">Upload {m}</Link>
+            )}</li>
+          ))}</ul>
+          {missing.some((m) => !['cgpa', 'class10', 'class12'].includes(m)) && (
+            <Link to="/student/documents" className="btn btn-primary btn-sm mt-3 inline-flex">Next: Upload documents →</Link>
+          )}
         </div>
       )}
 
